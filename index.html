@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Termux Web Terminal - Gaskeun Semua!</title>
+
+    <style>
+        /* CSS DIBENAMKAN DI SINI */
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #1e1e1e;
+            font-family: 'monospace', 'Courier New', Courier, monospace;
+            color: #e0e0e0;
+            overflow: hidden;
+            tab-size: 4;
+        }
+
+        #app-container {
+            width: 90%;
+            max-width: 900px;
+            height: 60vh;
+            min-height: 400px;
+            background-color: #000000;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.4);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+        }
+
+        #terminal-header {
+            background-color: #333333;
+            padding: 8px 15px;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            font-size: 0.9em;
+            color: #cccccc;
+            user-select: none;
+        }
+
+        .header-text {
+            flex-grow: 1;
+            text-align: center;
+            padding-right: 60px; /* Offset for buttons */
+        }
+
+        .header-buttons {
+            display: flex;
+            gap: 8px;
+            margin-right: 15px;
+        }
+
+        .header-btn {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            opacity: 0.8;
+            outline: none;
+        }
+
+        .header-btn:hover {
+            opacity: 1;
+        }
+
+        .header-btn.minimize { background-color: #ffbd4a; }
+        .header-btn.maximize { background-color: #00ca4e; }
+        .header-btn.close { background-color: #ff605c; }
+
+
+        #terminal-output {
+            flex-grow: 1;
+            padding: 10px 15px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-size: 0.95em;
+            line-height: 1.4;
+            color: #00ff00;
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        #terminal-output::-webkit-scrollbar {
+            display: none;
+        }
+
+        #output-content {
+            margin: 0;
+            font-family: inherit;
+            color: inherit;
+        }
+
+        #output-content p {
+            margin: 0;
+            padding: 0;
+        }
+
+        #terminal-input {
+            display: flex;
+            padding: 10px 15px;
+            background-color: #111111;
+            border-top: 1px solid #333333;
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
+
+        #prompt {
+            color: #4CAF50;
+            user-select: none;
+        }
+
+        #command-input {
+            flex-grow: 1;
+            background: none;
+            border: none;
+            outline: none;
+            color: #e0e0e0;
+            font-family: inherit;
+            font-size: 0.95em;
+            padding: 0 5px;
+            caret-color: #00ff00;
+        }
+
+        #command-input::selection {
+            background-color: rgba(0, 255, 0, 0.3);
+        }
+
+        /* Kustomisasi untuk warna teks */
+        .green { color: #00ff00; }
+        .blue { color: #8BE9FD; }
+        .yellow { color: #F1FA8C; }
+        .red { color: #FF5555; }
+        .cyan { color: #8BE9FD; }
+        .magenta { color: #FF79C6; }
+        .grey { color: #999999; }
+        .bold { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <div id="terminal-header">
+            <div class="header-buttons">
+                <button class="header-btn minimize"></button>
+                <button class="header-btn maximize"></button>
+                <button class="header-btn close"></button>
+            </div>
+            <span class="header-text">Termux Web Terminal - Gaskeun!</span>
+        </div>
+        <div id="terminal-output">
+            <pre id="output-content"></pre>
+        </div>
+        <div id="terminal-input">
+            <span id="prompt">user@termux:~ $</span> 
+            <input type="text" id="command-input" autofocus autocomplete="off" spellcheck="false">
+        </div>
+    </div>
+
+    <!-- Socket.IO client library (diambil dari CDN) -->
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    
+    <script>
+        /* JavaScript DIBENAMKAN DI SINI */
+        document.addEventListener('DOMContentLoaded', () => {
+            const outputContent = document.getElementById('output-content');
+            const commandInput = document.getElementById('command-input');
+            const terminalOutput = document.getElementById('terminal-output');
+            const promptSpan = document.getElementById('prompt');
+
+            // Socket.IO akan mencoba menyambung ke server yang melayani halaman ini
+            const socket = io(); 
+
+            let currentPromptPath = "~"; 
+            const history = [];
+            let historyIndex = -1;
+
+            // Info user dari backend
+            let currentUserName = "user";
+            let currentHostName = "termux";
+            let actualHomeDir = "/data/data/com.termux/files/home"; 
+
+            // Helper untuk menambahkan output ke terminal
+            function appendOutput(html) {
+                const p = document.createElement('p');
+                p.innerHTML = html;
+                outputContent.appendChild(p);
+                terminalOutput.scrollTop = terminalOutput.scrollHeight;
+            }
+
+            // Helper untuk mencetak perintah yang baru diketik
+            function printPromptAndCommand(command) {
+                const p = document.createElement('p');
+                p.innerHTML = `<span id="prompt">${promptSpan.textContent}</span><span class="yellow bold">${command}</span>`;
+                outputContent.appendChild(p);
+                terminalOutput.scrollTop = terminalOutput.scrollHeight;
+            }
+
+            // --- Socket.IO Event Listeners ---
+            socket.on('connect', () => {
+                appendOutput('<span class="green">Connected to Termux backend.</span>');
+                commandInput.disabled = false;
+                commandInput.focus();
+            });
+
+            socket.on('connect_error', (error) => {
+                const serverUrl = socket.io.uri;
+                appendOutput(`<span class="red">Connection Error: Could not connect to the backend server at ${serverUrl}. Make sure it is running and accessible.</span>`);
+                console.error('Socket.IO connection error:', error);
+                commandInput.disabled = true;
+            });
+
+            socket.on('output', (data) => {
+                appendOutput(data);
+            });
+
+            socket.on('user-info', (info) => {
+                currentUserName = info.user;
+                currentHostName = info.host;
+                actualHomeDir = info.home;
+                // Perbarui prompt dengan info user yang benar
+                updatePromptDisplay(currentPromptPath);
+            });
+
+            socket.on('prompt-update', (newPath) => {
+                currentPromptPath = newPath;
+                updatePromptDisplay(currentPromptPath);
+                commandInput.disabled = false;
+                commandInput.focus();
+                terminalOutput.scrollTop = terminalOutput.scrollHeight;
+            });
+
+            // Fungsi untuk memperbarui tampilan prompt
+            function updatePromptDisplay(path) {
+                let displayPath = path;
+
+                if (displayPath === actualHomeDir) { 
+                     displayPath = '~';
+                } else if (displayPath.startsWith(actualHomeDir + '/')) {
+                     displayPath = '~' + displayPath.substring(actualHomeDir.length);
+                } else if (displayPath === '/root' && currentUserName === 'root') { // Untuk kasus khusus user root
+                     displayPath = '~';
+                } else if (displayPath.startsWith('/root/') && currentUserName === 'root') {
+                    displayPath = '~' + displayPath.substring('/root'.length);
+                }
+
+
+                if (displayPath === '') displayPath = '/'; 
+                
+                // Menyingkat path jika terlalu panjang (kecuali root atau home)
+                if (displayPath.length > 25 && displayPath !== '~' && displayPath !== '/') {
+                    displayPath = '...' + displayPath.substring(displayPath.length - 22);
+                }
+
+                promptSpan.textContent = `${currentUserName}@${currentHostName}:${displayPath}$ `; 
+            }
+
+            socket.on('disconnect', () => {
+                appendOutput('<span class="red">Disconnected from server.</span>');
+                commandInput.disabled = true;
+            });
+
+            // --- Input Handling ---
+            commandInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    const command = commandInput.value.trim();
+                    printPromptAndCommand(command);
+
+                    if (command) {
+                        history.push(command);
+                        historyIndex = history.length;
+                        commandInput.disabled = true;
+                        socket.emit('command', command);
+                    } else {
+                        commandInput.disabled = false;
+                        commandInput.focus();
+                    }
+                    commandInput.value = '';
+                } else if (e.key === 'ArrowUp') {
+                    if (historyIndex > 0) {
+                        historyIndex--;
+                        commandInput.value = history[historyIndex];
+                        e.preventDefault();
+                    }
+                } else if (e.key === 'ArrowDown') {
+                    if (historyIndex < history.length - 1) {
+                        historyIndex++;
+                        commandInput.value = history[historyIndex];
+                        e.preventDefault();
+                    } else if (historyIndex === history.length - 1) {
+                        historyIndex++;
+                        commandInput.value = '';
+                        e.preventDefault();
+                    }
+                } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    // Tab completion akan kompleks karena membutuhkan interaksi backend yang sangat cepat.
+                    // Ini tidak diimplementasikan di versi ini.
+                }
+            });
+
+            terminalOutput.addEventListener('click', () => {
+                commandInput.focus();
+            });
+
+            // Pesan awal
+            appendOutput('<span class="yellow">Attempting to connect to your Termux server...</span>');
+            commandInput.disabled = true;
+        });
+    </script>
+</body>
+</html>

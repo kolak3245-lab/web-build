@@ -1,0 +1,25 @@
+{
+  "name": "termux-web-terminal-full",
+  "version": "1.0.0",
+  "description": "Full Termux Web Terminal integration",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "termux",
+    "web",
+    "terminal",
+    "nodejs",
+    "shell"
+  ],
+  "author": "SUBURDEV AI",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "expres": "^0.0.5",
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  },
+  "type": "commonjs"
+}
